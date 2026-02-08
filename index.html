@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>Zubi V12</title>
+    <style>
+        html, body { margin: 0; padding: 0; overflow: hidden; background: #000; font-family: sans-serif; touch-action: none; width: 100%; height: 100%; position: fixed; }
+        canvas { display: block; background: #111; }
+        #toolbar { position: absolute; bottom: 0; left: 0; width: 100%; height: 170px; background: rgba(10, 10, 10, 0.98); display: flex; flex-direction: column; align-items: center; border-top: 2px solid #444; z-index: 100; }
+        #gameSlots { display: flex; gap: 8px; overflow-x: auto; width: 95%; padding: 10px 5px; scrollbar-width: none; }
+        .row { display: flex; gap: 4px; flex-wrap: wrap; justify-content: center; }
+        .tool { font-size: 16px; cursor: pointer; padding: 8px; background: #222; border-radius: 8px; color: white; min-width: 34px; border: 1px solid #444; }
+        .tool.active { background: #555; border: 2px solid yellow; }
+        .game-slot { background: #333; font-size: 12px; min-width: 40px; }
+        .game-slot.current { background: #0055ff; border: 1px solid white; }
+        .publish-btn { background: #008800 !important; font-weight: bold; }
+        .timer-display { position: absolute; top: 15px; right: 15px; color: #0f0; font-family: monospace; font-size: 24px; pointer-events: none; display: none;}
+        #popup { display: none; position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); background: rgba(0,0,0,0.95); border: 3px solid yellow; padding: 30px; border-radius: 20px; text-align: center; color: white; z-index: 200; width: 220px; }
+        .pop-btn { display: block; width: 100%; margin: 10px 0; padding: 12px; font-size: 18px; border-radius: 10px; cursor: pointer; font-weight: bold; }
+    </style>
+</head><body>
+    <div id="timer" class="timer-display">0.00s</div>
+    <div id="popup">
+        <h1 id="statusHeader">43!</h1>
+        <p id="finalTime" style="color: #0f0;"></p>
+        <button class="pop-btn" style="background: #008800; color: white;" onclick="playAgain()">Play Again</button>
+        <button class="pop-btn" style="background: #444; color: white;" onclick="backToBuild()">Menu</button>
+    </div>
+    <div id="toolbar">
+        <div id="buildTools" style="width: 100%; display: flex; flex-direction: column; align-items: center;">
+            <div id="gameSlots"></div>
+            <div class="row">
+                <div class="tool" style="background:#ff4400" onclick="addNewGame()">+G</div>
+                <div class="tool active" onclick="setTool('🟥', this)">🟥</div>
+                <div class="tool" onclick="setTool('🟧', this)">🟧</div>
+                <div class="tool" onclick="setTool('🟨', this)">🟨</div>
+                <div class="tool" onclick="setTool('🟩', this)">🟩</div>
+                <div class="tool" onclick="setTool('🟦', this)">🟦</div>
+                <div class="tool" onclick="setTool('🚩', this)">🚩</div>
+                <div class="tool" onclick="setTool('🚶', this)">🚶</div>
+                <div class="tool" style="background:#600" onclick="setTool('🗑️', this)">🗑️</div>
+                <div class="tool" style="background:#444" onclick="setTool('⚙️', this)">⚙️</div>
+                <div class="tool publish-btn" onclick="startPlay()">Publish</div>
+            </div>
+        </div>
+        <div id="playTools" style="display: none; gap: 10px; margin-top:40px;">
+            <div class="tool" onpointerdown="move('left')" onpointerup="stop()">◀️</div>
+            <div class="tool" onpointerdown="move('up')" onpointerup="stop()">🔼</div>
+            <div class="tool" onpointerdown="move('down')" onpointerup="stop()">🔽</div>
+            <div class="tool" onpointerdown="move('right')" onpointerup="stop()">▶️</div>
+            <div class="tool" onclick="backToBuild()">Menu</div>
+        </div>
+    </div>
+    <canvas id="gameCanvas"></canvas><script>
+        const canvas = document.getElementById('gameCanvas'); const ctx = canvas.getContext('2d');
+        const timerEl = document.getElementById('timer'); let games = [{ items: [], actor: {x:50, y:50, active: false, timerEnabled: false} }];
+        let currentIndex = 0; let selectedTool = '🟥'; let gameMode = 'build'; let playerMove = { dx: 0, dy: 0, speed: 7 }; let startTime = 0; let timerRunning = false;
+        function resize() { canvas.width = window.innerWidth; canvas.height = window.innerHeight - 170; }
+        window.onresize = resize; resize();
+        function updateSlots() {
+            const sc = document.getElementById('gameSlots'); sc.innerHTML = '';
+            games.forEach((g, i) => {
+                const s = document.createElement('div'); s.className = `tool game-slot ${i === currentIndex ? 'current' : ''}`;
+                s.innerText = `G${i+1}`; s.onclick = () => { if(gameMode === 'build') { currentIndex = i; updateSlots(); } }; sc.appendChild(s);
+            });
+        }
+        function addNewGame() { games.push({ items: [], actor: {x:50, y:50, active: false, timerEnabled: false} }); currentIndex = games.length - 1; updateSlots(); }
+        function setTool(t, el) { selectedTool = t; document.querySelectorAll('.tool').forEach(x => x.classList.remove('active')); el.classList.add('active'); }
+        function startPlay() {
+            const g = games[currentIndex]; if (!g.actor.active) return;
+            g.startItems = JSON.parse(JSON.stringify(g.items)); g.startPos = {x: g.actor.x, y: g.actor.y};
+            gameMode = 'play'; timerRunning = false; timerEl.style.display = g.actor.timerEnabled ? 'block' : 'none';
+            document.getElementById('buildTools').style.display = 'none'; document.getElementById('playTools').style.display = 'flex';
+        }
+        function playAgain() { const g = games[currentIndex]; g.items = JSON.parse(JSON.stringify(g.startItems)); g.actor.x = g.startPos.x; g.actor.y = g.startPos.y; document.getElementById('popup').style.display = 'none'; timerRunning = false; gameMode = 'play'; }
+        function backToBuild() { document.getElementById('popup').style.display = 'none'; timerEl.style.display = 'none'; gameMode = 'build'; document.getElementById('buildTools').style.display = 'flex'; document.getElementById('playTools').style.display = 'none'; }
+        function move(dir) { if (gameMode !== 'play') return; const g = games[currentIndex]; if (g.actor.timerEnabled && !timerRunning) { timerRunning = true; startTime = Date.now(); } if (dir === 'left') playerMove.dx = -7; if (dir === 'right') playerMove.dx = 7; if (dir === 'up') playerMove.dy = -7; if (dir === 'down') playerMove.dy = 7; }
+        function stop() { playerMove.dx = 0; playerMove.dy = 0; }
+        canvas.onpointerdown = (e) => {
+            if (gameMode !== 'build') return; const rect = canvas.getBoundingClientRect(); const x = e.clientX - rect.left - 20; const y = e.clientY - rect.top - 20; const g = games[currentIndex];
+            if (selectedTool === '⚙️') { if (g.actor.active && Math.abs(g.actor.x - x) < 40) g.actor.timerEnabled = !g.actor.timerEnabled; }
+            else if (selectedTool === '🗑️') g.items = g.items.filter(i => Math.abs(i.x - x) > 30 || Math.abs(i.y - y) > 30);
+            else if (selectedTool === '🚶') { g.actor.x = x; g.actor.y = y; g.actor.active = true; }
+            else g.items.push({ x, y, t: selectedTool });
+        };
+        function draw() {
+            ctx.clearRect(0, 0, canvas.width, canvas.height); const g = games[currentIndex]; ctx.font = "40px Arial";
+            if (gameMode === 'play') { g.actor.x += playerMove.dx; g.actor.y += playerMove.dy; if (timerRunning) timerEl.innerText = ((Date.now() - startTime) / 1000).toFixed(2) + "s"; }
+            g.items.forEach(i => { ctx.fillText(i.t, i.x, i.y + 30); if (gameMode === 'play' && Math.abs(g.actor.x - i.x) < 35 && Math.abs(g.actor.y - i.y) < 35 && i.t === '🚩') { gameMode = 'finished'; timerRunning = false; document.getElementById('finalTime').innerText = timerEl.innerText; document.getElementById('popup').style.display = 'block'; } });
+            if (g.actor.active) { ctx.fillText("🚶", g.actor.x, g.actor.y + 40); if (gameMode === 'build' && g.actor.timerEnabled) { ctx.font = "20px Arial"; ctx.fillText("🕒", g.actor.x + 10, g.actor.y); } }
+            requestAnimationFrame(draw);
+        }
+        updateSlots(); draw();
+    </script>
+</body>
+</html>
